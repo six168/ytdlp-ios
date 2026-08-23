@@ -94,6 +94,19 @@ final class YoutubeDL_iOSTests: XCTestCase {
 
     XCTAssertEqual(certificateState.caFile, PythonSupport.certificateBundleURL?.path)
     XCTAssertGreaterThan(certificateState.authorityCount, 100)
+
+    let info = try await YoutubeDL().withPythonModule(
+      downloadPythonModule: false
+    ) { _ in
+      let builtins = try Python.attemptImport("builtins")
+      let payload = builtins.dict()
+      payload["id"] = "video-after-error"
+      payload["title"] = "Recovered"
+      return try PythonDecoder().decode(Info.self, from: payload)
+    }
+
+    XCTAssertEqual(info.id, "video-after-error")
+    XCTAssertEqual(info.title, "Recovered")
   }
 
   static var allTests: [(String, (YoutubeDL_iOSTests) -> () throws -> Void)] = [
