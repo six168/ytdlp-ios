@@ -52,6 +52,7 @@ let package = Package(
       name: "PythonSupport",
       dependencies: pythonSupportDependencies,
       resources: [
+        .copy("Resources/certificates"),
         .copy("Resources/python-stdlib")
       ]
     ),

@@ -33,7 +33,7 @@ final class YoutubeDL_iOSTests: XCTestCase {
     XCTAssertNil(info.playlist)
   }
 
-  func testPython314ImportsBundledYtDlpWithoutNetwork() async throws {
+  func testPython314ImportsBundledYtDlpAndConfiguresTLSWithoutNetwork() async throws {
     let temporaryDirectory = FileManager.default.temporaryDirectory.appendingPathComponent(
       UUID().uuidString,
       isDirectory: true
@@ -46,11 +46,17 @@ final class YoutubeDL_iOSTests: XCTestCase {
     let youtubeDL = YoutubeDL()
     let module = try await youtubeDL.loadPythonModule(downloadPythonModule: false)
     let platform = try Python.attemptImport("platform")
+    let ssl = try Python.attemptImport("ssl")
+    let paths = ssl.get_default_verify_paths()
+    let context = ssl.create_default_context()
+    let certificateStats = context.cert_store_stats()
 
     XCTAssertTrue(PythonSupport.isInitialized)
     XCTAssertTrue((String(platform.python_version()) ?? "").hasPrefix("3.14."))
     XCTAssertEqual(String(module.version.__version__), "2026.08.19")
     XCTAssertTrue(FileManager.default.fileExists(atPath: YoutubeDL.pythonModuleURL.path))
+    XCTAssertEqual(String(paths.cafile), PythonSupport.certificateBundleURL?.path)
+    XCTAssertGreaterThan(Int(certificateStats["x509_ca"]) ?? 0, 100)
   }
 
   static var allTests: [(String, (YoutubeDL_iOSTests) -> () throws -> Void)] = [

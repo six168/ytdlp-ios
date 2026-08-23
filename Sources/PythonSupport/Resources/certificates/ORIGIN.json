@@ -1,0 +1,9 @@
+{
+  "source": "https://github.com/certifi/python-certifi",
+  "revision": "db472abf0a37067cb4488f036f4c19adf6b6ec3c",
+  "file": "certifi/cacert.pem",
+  "size": 240216,
+  "sha256": "9cc2a774b5198dcff14d9be1e66091f538975d867ce029a96bce15a55dfd730f",
+  "certificate_count": 121,
+  "retrieved": "2026-08-23"
+}

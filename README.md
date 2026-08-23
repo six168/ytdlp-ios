@@ -7,6 +7,7 @@ module inside an iOS app.
 
 - CPython 3.14.6 for iOS device and simulator
 - CPython standard library and native extension frameworks
+- certifi's Mozilla CA bundle for verified Python HTTPS requests
 - yt-dlp 2026.08.19 as an offline bootstrap
 - PythonKit 0.5.1
 
@@ -36,8 +37,11 @@ let info = try await youtubeDL.getInfo(
 )
 ```
 
-Certificate validation is enabled by default. If an app deliberately wants to
-change that behavior, it must pass the corresponding yt-dlp option explicitly.
+Certificate validation is enabled by default. Before Python initializes, the
+package points OpenSSL's `SSL_CERT_FILE` at its pinned certifi/Mozilla CA bundle
+so yt-dlp HTTPS requests do not depend on a nonexistent iOS filesystem CA path.
+If an app deliberately wants to change validation behavior, it must pass the
+corresponding yt-dlp option explicitly.
 
 ## JavaScript runtime integration
 

@@ -18,6 +18,14 @@ public enum PythonSupportError: LocalizedError {
 public enum PythonSupport {
   private static let lock = NSLock()
 
+  public static var certificateBundleURL: URL? {
+    Bundle.module.url(
+      forResource: "cacert",
+      withExtension: "pem",
+      subdirectory: "certificates"
+    )
+  }
+
   public static var isInitialized: Bool {
     YTDLPPythonIsInitialized() != 0
   }
@@ -26,11 +34,22 @@ public enum PythonSupport {
     lock.lock()
     defer { lock.unlock() }
 
-    guard !isInitialized else { return }
-
     guard let resourceURL = Bundle.module.resourceURL else {
       throw PythonSupportError.resourcesMissing(Bundle.module.bundleURL)
     }
+    guard let certificateBundleURL else {
+      throw PythonSupportError.resourcesMissing(
+        resourceURL.appendingPathComponent("certificates/cacert.pem")
+      )
+    }
+    guard setenv("SSL_CERT_FILE", certificateBundleURL.path, 1) == 0 else {
+      throw PythonSupportError.initializationFailed(
+        "Unable to configure the bundled TLS root certificates."
+      )
+    }
+
+    guard !isInitialized else { return }
+
     let stdlibURL = resourceURL.appendingPathComponent("python-stdlib", isDirectory: true)
     let dynamicLibraryURL = stdlibURL.appendingPathComponent("lib-dynload", isDirectory: true)
     guard FileManager.default.fileExists(atPath: stdlibURL.path),

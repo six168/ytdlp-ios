@@ -19,6 +19,15 @@ official standalone release from
 Unlicense. Its SHA-256 is recorded in the adjacent `manifest.json` and matches
 the official release `SHA2-256SUMS` entry.
 
+## certifi CA bundle
+
+The bundled `Sources/PythonSupport/Resources/certificates/cacert.pem` is the
+Mozilla root certificate collection published by
+[`certifi/python-certifi`](https://github.com/certifi/python-certifi). It is
+distributed under the Mozilla Public License 2.0; the upstream notice is
+included beside the bundle. The pinned revision and SHA-256 are recorded in
+the adjacent `ORIGIN.json`.
+
 ## PythonKit 0.5.1
 
 [`pvieito/PythonKit`](https://github.com/pvieito/PythonKit) is resolved by
