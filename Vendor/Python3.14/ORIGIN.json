@@ -1,0 +1,14 @@
+{
+  "python_version": "3.14.6",
+  "python_build_release": "20260730",
+  "artifact": "python-ios-dart-3.14.6.tar.gz",
+  "artifact_url": "https://github.com/flet-dev/python-build/releases/download/20260730/python-ios-dart-3.14.6.tar.gz",
+  "artifact_size": 27613276,
+  "artifact_sha256": "6b462abd4327948c5fff47769cd0d02f1a81e298d146faf42fa11860c094b54e",
+  "contents": [
+    "Python.xcframework",
+    "CPython standard library",
+    "CPython native extension XCFrameworks"
+  ],
+  "note": "The artifact checksum was verified before its contents were copied byte-for-byte into this package. See README.md for the upstream code-signature caveat."
+}

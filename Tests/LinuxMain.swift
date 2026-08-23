@@ -1,5 +1,4 @@
 import XCTest
-
 import YoutubeDLTests
 
 var tests = [XCTestCaseEntry]()

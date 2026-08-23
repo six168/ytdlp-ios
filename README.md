@@ -1,25 +1,121 @@
 # YoutubeDL-iOS
 
-This swift package enables you to use yt-dlp in your iOS apps.
+`YoutubeDL-iOS` embeds Python 3.14 and runs the official standalone `yt-dlp`
+module inside an iOS app.
 
-## Warning
+## What is bundled
 
-This package is NOT AppStore-safe.  Historically AppStore has been removing apps downloading videos from YouTube.  Your app will likely be rejected if you include this package in your app.
+- CPython 3.14.6 for iOS device and simulator
+- CPython standard library and native extension frameworks
+- yt-dlp 2026.08.19 as an offline bootstrap
+- PythonKit 0.5.1
+
+Python is part of the app binary, so changing the Python minor/runtime build
+requires a new package and app release. yt-dlp updates independently at runtime.
 
 ## Installation
 
+```swift
+.package(
+  url: "https://github.com/six168/ytdlp-ios.git",
+  branch: "main"
+)
 ```
-.package(url: "https://github.com/kewlbear/YoutubeDL-iOS.git", from: "0.0.2")
+
+The package supports iOS 13 and later and requires a Swift 5.9-compatible
+toolchain.
+
+## Basic usage
+
+```swift
+import YoutubeDL
+
+let youtubeDL = YoutubeDL()
+let info = try await youtubeDL.getInfo(
+  url: URL(string: "https://www.youtube.com/watch?v=...")!
+)
 ```
 
-## Usage
+Certificate validation is enabled by default. If an app deliberately wants to
+change that behavior, it must pass the corresponding yt-dlp option explicitly.
 
-See https://github.com/kewlbear/YoutubeDL.
+## JavaScript runtime integration
 
-## Credits
+Recent YouTube extraction may require a supported JavaScript runtime. Register
+the app's provider before the first extraction instead of replacing
+`subprocess.Popen` or pretending that an unavailable executable succeeded:
 
-This package uses yt-dlp Python module from https://github.com/yt-dlp/yt-dlp.
+```swift
+import PythonKit
+import YoutubeDL
+
+YoutubeDL.pythonModuleConfigurator = { ytDlpModule in
+  // Register the app's JavaScript runtime provider here.
+  // This closure runs after `yt_dlp` imports and before YoutubeDL(...) is created.
+  _ = ytDlpModule
+}
+```
+
+The closure may throw. A thrown error is returned to the caller so runtime setup
+failures are observable instead of being converted into misleading extractor
+errors.
+
+## yt-dlp updates
+
+Automatic updates are enabled by default with a 24-hour check interval.
+
+1. A verified bundled yt-dlp is copied into Application Support on first use.
+2. Extraction starts immediately from the active copy; it does not wait for
+   GitHub.
+3. The latest official release is checked and downloaded in the background.
+4. Both GitHub's asset digest and the release `SHA2-256SUMS` entry are checked.
+5. A valid download is staged and activated atomically on the next app process.
+6. The previous active file is retained. An import failure rolls back to it, or
+   to the bundled bootstrap when no previous file exists.
+
+Disable network updates when deterministic/offline behavior is required:
+
+```swift
+YoutubeDL.runtimeConfiguration = .init(updatePolicy: .disabled)
+```
+
+Or use a different check interval:
+
+```swift
+YoutubeDL.runtimeConfiguration = .init(
+  updatePolicy: .automatic(checkInterval: 6 * 60 * 60)
+)
+```
+
+`downloadPythonModule(from:)` remains available for caller-controlled URLs.
+When Python has already been prepared in the current process, the custom module
+is staged for the next process so a live `sys.modules` graph is never mixed with
+new files.
+
+## Distribution warning
+
+This runtime-update design downloads executable Python code. Apple App Review
+Guideline 2.5.2 generally prohibits apps from downloading or executing code that
+changes app features or functionality. It is suitable for internal, enterprise,
+development, or other distribution paths where that policy is acceptable; do
+not assume that enabling runtime yt-dlp updates is App Store-safe.
+
+The pinned upstream Python artifact also currently contains publisher signature
+blobs that macOS `codesign --verify` reports as invalid after upstream packaging.
+Xcode re-signs embedded frameworks with the app identity during a signed build,
+but an archive must still be validated for SDK-signature/App Store warnings such
+as `ITMS-91065` before release.
+
+## Reproducibility
+
+Runtime origins, versions, sizes, and checksums are recorded in
+`Vendor/Python3.14/ORIGIN.json` and
+`Sources/YoutubeDL/Resources/bootstrap/manifest.json`. Do not modify files inside
+the vendored XCFrameworks: replace them from a verified upstream artifact when
+upgrading Python.
+
+See `THIRD_PARTY_NOTICES.md` for licenses and upstream projects.
 
 ## License
 
-MIT
+MIT. See `LICENSE`.
