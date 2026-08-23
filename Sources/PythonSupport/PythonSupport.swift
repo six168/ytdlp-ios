@@ -71,4 +71,14 @@ public enum PythonSupport {
       throw PythonSupportError.initializationFailed(message)
     }
   }
+
+  /// Runs one synchronous Python C API scope with an attached thread state.
+  /// Python-backed values must not escape the operation.
+  public static func withGIL<Result>(
+    _ operation: () throws -> Result
+  ) rethrows -> Result {
+    let state = YTDLPAcquirePythonGIL()
+    defer { YTDLPReleasePythonGIL(state) }
+    return try operation()
+  }
 }

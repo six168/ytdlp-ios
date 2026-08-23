@@ -40,8 +40,14 @@ let info = try await youtubeDL.getInfo(
 Certificate validation is enabled by default. Before Python initializes, the
 package points OpenSSL's `SSL_CERT_FILE` at its pinned certifi/Mozilla CA bundle
 so yt-dlp HTTPS requests do not depend on a nonexistent iOS filesystem CA path.
-If an app deliberately wants to change validation behavior, it must pass the
-corresponding yt-dlp option explicitly.
+If an app deliberately wants to change validation behavior, it must set the
+corresponding yt-dlp option in `pythonOptionsConfigurator` explicitly.
+
+Embedded Python execution is serialized by the package. Every call attaches a
+CPython thread state and holds the GIL while PythonKit values are alive; Python
+exceptions are converted to Swift errors before the GIL is released. Callers
+may invoke `getInfo` from different Swift tasks, but configurator closures must
+not retain their `PythonObject` arguments after the closure returns.
 
 ## JavaScript runtime integration
 
@@ -53,16 +59,24 @@ the app's provider before the first extraction instead of replacing
 import PythonKit
 import YoutubeDL
 
-YoutubeDL.pythonModuleConfigurator = { ytDlpModule in
-  // Register the app's JavaScript runtime provider here.
-  // This closure runs after `yt_dlp` imports and before YoutubeDL(...) is created.
-  _ = ytDlpModule
-}
+let youtubeDL = YoutubeDL(
+  pythonModuleConfigurator: { ytDlpModule in
+    // Register the app's JavaScript runtime provider here.
+    _ = ytDlpModule
+  },
+  pythonOptionsConfigurator: { options in
+    options["remote_components"] = Python.list(["ejs:github"])
+  }
+)
+
+let info = try await youtubeDL.getInfo(
+  url: URL(string: "https://www.youtube.com/watch?v=...")!
+)
 ```
 
-The closure may throw. A thrown error is returned to the caller so runtime setup
-failures are observable instead of being converted into misleading extractor
-errors.
+Both closures run inside the package's serialized GIL scope and may throw. A
+thrown error is returned to the caller so runtime setup failures are observable
+instead of being converted into misleading extractor errors.
 
 ## yt-dlp updates
 

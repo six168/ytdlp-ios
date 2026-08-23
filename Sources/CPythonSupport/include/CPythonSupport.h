@@ -12,6 +12,8 @@ int YTDLPInitializePython(
   const char *dynamic_library_path,
   const char **error_message
 );
+int YTDLPAcquirePythonGIL(void);
+void YTDLPReleasePythonGIL(int state);
 
 #ifdef __cplusplus
 }

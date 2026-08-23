@@ -225,17 +225,23 @@ public struct Ext: Codable {
   public var name: String?
 }
 
-public var defaultOptions: PythonObject {
+private func makeDefaultOptions() -> PythonObject {
   [
     "format": "bestvideo,bestaudio[ext=m4a]/best",
     "verbose": false,
   ]
 }
 
+@available(*, deprecated, message: "Configure options through YoutubeDL.init.")
+public var defaultOptions: PythonObject {
+  makeDefaultOptions()
+}
+
 public enum YoutubeDLError: LocalizedError {
   case noPythonModule
   case canceled
   case applicationSupportUnavailable
+  case pythonException(String)
 
   public var errorDescription: String? {
     switch self {
@@ -245,11 +251,37 @@ public enum YoutubeDLError: LocalizedError {
       return "The yt-dlp operation was canceled."
     case .applicationSupportUnavailable:
       return "The application support directory is unavailable."
+    case .pythonException(let message):
+      return message
+    }
+  }
+}
+
+private struct PythonModuleImportFailure: Error {
+  let message: String
+}
+
+private actor PythonExecutionGate {
+  static let shared = PythonExecutionGate()
+
+  func run<Result>(_ operation: () throws -> Result) throws -> Result {
+    try PythonSupport.withGIL {
+      do {
+        return try operation()
+      } catch let error as PythonModuleImportFailure {
+        throw error
+      } catch let error as YoutubeDLError {
+        throw error
+      } catch {
+        throw YoutubeDLError.pythonException(String(describing: error))
+      }
     }
   }
 }
 
 open class YoutubeDL: NSObject {
+  public typealias PythonConfigurator = (PythonObject) throws -> Void
+
   public static let latestDownloadURL = URL(
     string: "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp"
   )!
@@ -259,9 +291,15 @@ open class YoutubeDL: NSObject {
 
   public static var runtimeConfiguration = YoutubeDLRuntimeConfiguration()
 
+  private static var legacyPythonModuleConfigurator: PythonConfigurator?
+
   /// Runs immediately after `yt_dlp` imports and before a `YoutubeDL` Python
   /// object is created. Apps can install a supported JS runtime provider here.
-  public static var pythonModuleConfigurator: ((PythonObject) throws -> Void)?
+  @available(*, deprecated, message: "Pass pythonModuleConfigurator to YoutubeDL.init instead.")
+  public static var pythonModuleConfigurator: PythonConfigurator? {
+    get { legacyPythonModuleConfigurator }
+    set { legacyPythonModuleConfigurator = newValue }
+  }
 
   public static var pythonModuleURL: URL = {
     let fileManager = FileManager.default
@@ -283,14 +321,29 @@ open class YoutubeDL: NSObject {
   }()
 
   public private(set) var version: String?
-  internal var pythonObject: PythonObject?
-  internal var options: PythonObject?
+  private let moduleConfigurator: PythonConfigurator?
+  private let optionsConfigurator: PythonConfigurator?
 
-  public override init() {
+  public override convenience init() {
+    self.init(
+      pythonModuleConfigurator: nil,
+      pythonOptionsConfigurator: nil
+    )
+  }
+
+  public init(
+    pythonModuleConfigurator: PythonConfigurator?,
+    pythonOptionsConfigurator: PythonConfigurator? = nil
+  ) {
+    moduleConfigurator = pythonModuleConfigurator
+    optionsConfigurator = pythonOptionsConfigurator
     super.init()
   }
 
-  func loadPythonModule(downloadPythonModule: Bool = true) async throws -> PythonObject {
+  func withPythonModule<Result>(
+    downloadPythonModule: Bool = true,
+    operation: @escaping (PythonObject) throws -> Result
+  ) async throws -> Result {
     try PythonSupport.initialize()
 
     let snapshot = try await YtDlpRuntimeStore.shared.prepare(
@@ -299,18 +352,43 @@ open class YoutubeDL: NSObject {
       allowsAutomaticUpdate: downloadPythonModule
     )
 
+    do {
+      return try await PythonExecutionGate.shared.run {
+        try self.performPythonOperation(
+          from: snapshot,
+          operation: operation
+        )
+      }
+    } catch is PythonModuleImportFailure {
+      let rollback = try await YtDlpRuntimeStore.shared.rollback(
+        activeURL: Self.pythonModuleURL
+      )
+      do {
+        return try await PythonExecutionGate.shared.run {
+          try self.evictYtDlpModules()
+          return try self.performPythonOperation(
+            from: rollback,
+            operation: operation
+          )
+        }
+      } catch let error as PythonModuleImportFailure {
+        throw YoutubeDLError.pythonException(error.message)
+      }
+    }
+  }
+
+  private func performPythonOperation<Result>(
+    from snapshot: YtDlpRuntimeSnapshot,
+    operation: (PythonObject) throws -> Result
+  ) throws -> Result {
     let module: PythonObject
     do {
       module = try importPythonModule(from: snapshot)
     } catch {
-      let rollback = try await YtDlpRuntimeStore.shared.rollback(
-        activeURL: Self.pythonModuleURL
-      )
-      try evictYtDlpModules()
-      module = try importPythonModule(from: rollback)
+      throw PythonModuleImportFailure(message: String(describing: error))
     }
-    try Self.pythonModuleConfigurator?(module)
-    return module
+    try (moduleConfigurator ?? Self.legacyPythonModuleConfigurator)?(module)
+    return try operation(module)
   }
 
   private func importPythonModule(
@@ -345,36 +423,20 @@ open class YoutubeDL: NSObject {
     try await YtDlpRuntimeStore.shared.latestVersion(configuration: runtimeConfiguration)
   }
 
-  func makePythonObject(
-    _ options: PythonObject? = nil,
-    initializePython: Bool = true
-  ) async throws -> PythonObject {
-    if !initializePython, !PythonSupport.isInitialized {
-      throw YoutubeDLError.noPythonModule
-    }
-    let pythonModule = try await loadPythonModule()
-    let resolvedOptions = options ?? defaultOptions
-    let object = pythonModule.YoutubeDL(resolvedOptions)
-    pythonObject = object
-    self.options = resolvedOptions
-    return object
-  }
-
   open func getInfo(url: URL) async throws -> Info {
-    let object: PythonObject
-    if let pythonObject {
-      object = pythonObject
-    } else {
-      object = try await makePythonObject()
+    try await withPythonModule { pythonModule in
+      let resolvedOptions = makeDefaultOptions()
+      try self.optionsConfigurator?(resolvedOptions)
+      let object = pythonModule.YoutubeDL(resolvedOptions)
+      let info = try object.extract_info.throwing.dynamicallyCall(
+        withKeywordArguments: [
+          "": url.absoluteString,
+          "download": false,
+          "process": true,
+        ]
+      )
+      return try PythonDecoder().decode(Info.self, from: info)
     }
-    let info = try object.extract_info.throwing.dynamicallyCall(
-      withKeywordArguments: [
-        "": url.absoluteString,
-        "download": false,
-        "process": true,
-      ]
-    )
-    return try PythonDecoder().decode(Info.self, from: info)
   }
 
   public static func downloadPythonModule(

@@ -69,5 +69,14 @@ int YTDLPInitializePython(
   if (!Py_IsInitialized()) {
     return set_error("Python did not enter the initialized state", error_message);
   }
+  (void)PyEval_SaveThread();
   return 0;
+}
+
+int YTDLPAcquirePythonGIL(void) {
+  return (int)PyGILState_Ensure();
+}
+
+void YTDLPReleasePythonGIL(int state) {
+  PyGILState_Release((PyGILState_STATE)state);
 }

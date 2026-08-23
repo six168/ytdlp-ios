@@ -33,7 +33,7 @@ final class YoutubeDL_iOSTests: XCTestCase {
     XCTAssertNil(info.playlist)
   }
 
-  func testPython314ImportsBundledYtDlpAndConfiguresTLSWithoutNetwork() async throws {
+  func testPython314ImportsBundledYtDlpWithoutNetwork() async throws {
     let temporaryDirectory = FileManager.default.temporaryDirectory.appendingPathComponent(
       UUID().uuidString,
       isDirectory: true
@@ -44,19 +44,56 @@ final class YoutubeDL_iOSTests: XCTestCase {
     YoutubeDL.runtimeConfiguration = .init(updatePolicy: .disabled)
 
     let youtubeDL = YoutubeDL()
-    let module = try await youtubeDL.loadPythonModule(downloadPythonModule: false)
-    let platform = try Python.attemptImport("platform")
-    let ssl = try Python.attemptImport("ssl")
-    let paths = ssl.get_default_verify_paths()
-    let context = ssl.create_default_context()
-    let certificateStats = context.cert_store_stats()
+    let runtime = try await youtubeDL.withPythonModule(
+      downloadPythonModule: false
+    ) { module in
+      let platform = try Python.attemptImport("platform")
+      return (
+        pythonVersion: String(platform.python_version()) ?? "",
+        moduleVersion: String(module.version.__version__) ?? ""
+      )
+    }
 
     XCTAssertTrue(PythonSupport.isInitialized)
-    XCTAssertTrue((String(platform.python_version()) ?? "").hasPrefix("3.14."))
-    XCTAssertEqual(String(module.version.__version__), "2026.08.19")
+    XCTAssertTrue(runtime.pythonVersion.hasPrefix("3.14."))
+    XCTAssertEqual(runtime.moduleVersion, "2026.08.19")
     XCTAssertTrue(FileManager.default.fileExists(atPath: YoutubeDL.pythonModuleURL.path))
-    XCTAssertEqual(String(paths.cafile), PythonSupport.certificateBundleURL?.path)
-    XCTAssertGreaterThan(Int(certificateStats["x509_ca"]) ?? 0, 100)
+  }
+
+  func testPythonExceptionDoesNotPoisonNextInvocation() async throws {
+    let youtubeDL = YoutubeDL()
+
+    do {
+      _ = try await youtubeDL.withPythonModule(
+        downloadPythonModule: false
+      ) { _ in
+        let operators = try Python.attemptImport("operator")
+        return try operators.truediv.throwing.dynamicallyCall(
+          withArguments: 1,
+          0
+        )
+      }
+      XCTFail("Expected the Python exception to be returned to Swift.")
+    } catch {
+      let message = "\(error.localizedDescription) \(String(describing: error))"
+      XCTAssertTrue(message.contains("division by zero"), message)
+    }
+
+    let certificateState = try await YoutubeDL().withPythonModule(
+      downloadPythonModule: false
+    ) { _ in
+      let ssl = try Python.attemptImport("ssl")
+      let paths = ssl.get_default_verify_paths()
+      let context = ssl.create_default_context()
+      let certificateStats = context.cert_store_stats()
+      return (
+        caFile: String(paths.cafile) ?? "",
+        authorityCount: Int(certificateStats["x509_ca"]) ?? 0
+      )
+    }
+
+    XCTAssertEqual(certificateState.caFile, PythonSupport.certificateBundleURL?.path)
+    XCTAssertGreaterThan(certificateState.authorityCount, 100)
   }
 
   static var allTests: [(String, (YoutubeDL_iOSTests) -> () throws -> Void)] = [
